@@ -11,15 +11,25 @@ interface SendEmailParams {
   html: string;
   from?: string;
   cc?: string;
+  replyTo?: string;
 }
 
-// The only real mailbox on the domain (Migadu). Replies to any site email must land here.
+// The only real mailbox on the domain (Migadu). Default Reply-To for site emails.
 const REPLY_TO = 'contact@coeurdelom.fr';
+
+/** True only for one plain address: no display name, list, spaces or line breaks. */
+function isPlainEmail(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 254 &&
+    /^[a-z0-9._%+'-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(value)
+  );
+}
 
 /**
  * Send email via Resend. Returns false if the email was not accepted.
  */
-export async function sendEmail({ to, subject, html, from, cc }: SendEmailParams): Promise<boolean> {
+export async function sendEmail({ to, subject, html, from, cc, replyTo }: SendEmailParams): Promise<boolean> {
   if (!resend) {
     console.warn('Resend API key not configured. Email not sent.');
     return false;
@@ -31,7 +41,7 @@ export async function sendEmail({ to, subject, html, from, cc }: SendEmailParams
       from: from || process.env.RESEND_FROM_EMAIL || 'Cœur de l\'OM <contact@coeurdelom.fr>',
       to,
       cc,
-      replyTo: REPLY_TO,
+      replyTo: replyTo || REPLY_TO,
       subject,
       html,
     });
@@ -305,6 +315,8 @@ export async function sendAdminNotification(
     to: adminEmail,
     subject: suspicious ? `[SUSPECT] Message de ${defangLinks(name)}` : `Nouveau message de ${name}`,
     html,
+    // Lets Val simply hit Reply. Suspect messages keep the default so nobody answers a spammer.
+    replyTo: !suspicious && isPlainEmail(email) ? email : undefined,
   });
 }
 
