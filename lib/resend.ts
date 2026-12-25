@@ -9,24 +9,35 @@ interface SendEmailParams {
   subject: string;
   html: string;
   from?: string;
+  cc?: string;
 }
 
+// The only real mailbox on the domain (Migadu). Replies to any site email must land here.
+const REPLY_TO = 'contact@coeurdelom.fr';
+
 /**
- * Send email via Resend
+ * Send email via Resend. Returns false if the email was not accepted.
  */
-export async function sendEmail({ to, subject, html, from }: SendEmailParams): Promise<boolean> {
+export async function sendEmail({ to, subject, html, from, cc }: SendEmailParams): Promise<boolean> {
   if (!resend) {
     console.warn('Resend API key not configured. Email not sent.');
     return false;
   }
 
   try {
-    await resend.emails.send({
+    // The SDK reports API failures in `error`; it does not throw them.
+    const { error } = await resend.emails.send({
       from: from || process.env.RESEND_FROM_EMAIL || 'Cœur de l\'OM <contact@coeurdelom.fr>',
       to,
+      cc,
+      replyTo: REPLY_TO,
       subject,
       html,
     });
+    if (error) {
+      console.error('Resend rejected the email:', error.name, error.message);
+      return false;
+    }
     return true;
   } catch (error) {
     console.error('Error sending email via Resend:', error);
@@ -439,25 +450,7 @@ export async function sendChromoBioResults(
 
   const html = generateEmailTemplate(content, lang);
 
-  if (!resend) {
-    console.warn('Resend API key not configured. Email not sent.');
-    return false;
-  }
-
-  try {
-    await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'Coeur de l\'OM <contact@coeurdelom.fr>',
-      to: email,
-      cc: adminEmail,
-      subject,
-      html,
-    });
-    console.log(`✅ ChromoBio results email sent to ${email} (CC: ${adminEmail})`);
-    return true;
-  } catch (error) {
-    console.error('Error sending ChromoBio results email:', error);
-    return false;
-  }
+  return sendEmail({ to: email, cc: adminEmail, subject, html });
 }
 
 /**
