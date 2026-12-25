@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { submitContactFormWithMessage } from '@/lib/airtable';
 import { sendContactConfirmation, sendAdminNotification } from '@/lib/resend';
+import { containsLink } from '@/lib/spam';
 
 // Get client IP address from request headers
 function getClientIp(request: NextRequest): string {
@@ -72,11 +73,16 @@ export async function POST(request: NextRequest) {
     }, ipAddress);
 
     if (success) {
+      // Spam campaigns send links. Keep the message, but flag it and don't answer the sender.
+      const suspicious = containsLink(name, email, message);
+
       // Send confirmation email to user
-      await sendContactConfirmation(email, name, language);
+      if (!suspicious) {
+        await sendContactConfirmation(email, name, language);
+      }
 
       // Send notification email to admin
-      await sendAdminNotification(name, email, message, newsletterConsent);
+      await sendAdminNotification(name, email, message, newsletterConsent, suspicious);
 
       return NextResponse.json({ success: true });
     } else {

@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { ChromoBioTestResults, CHROMOBIO_COLORS } from './airtable';
+import { defangLinks, escapeHtml } from './spam';
 
 // Initialize Resend only if API key is available
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
@@ -154,7 +155,7 @@ export async function sendContactConfirmation(
       <h1 style="color: #7C3AED; margin: 0 0 20px 0; font-size: 24px;">Merci de nous avoir contactés !</h1>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
-        Bonjour <strong>${name}</strong>,
+        Bonjour <strong>${escapeHtml(name)}</strong>,
       </p>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
@@ -180,7 +181,7 @@ export async function sendContactConfirmation(
       <h1 style="color: #7C3AED; margin: 0 0 20px 0; font-size: 24px;">Thank you for contacting us!</h1>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
-        Hello <strong>${name}</strong>,
+        Hello <strong>${escapeHtml(name)}</strong>,
       </p>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
@@ -206,7 +207,7 @@ export async function sendContactConfirmation(
       <h1 style="color: #7C3AED; margin: 0 0 20px 0; font-size: 24px;">Vielen Dank für Ihre Nachricht!</h1>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
-        Hallo <strong>${name}</strong>,
+        Hallo <strong>${escapeHtml(name)}</strong>,
       </p>
 
       <p style="color: #333; font-size: 16px; line-height: 1.6; margin: 0 0 15px 0;">
@@ -245,22 +246,33 @@ export async function sendAdminNotification(
   name: string,
   email: string,
   message: string,
-  newsletterConsent: boolean
+  newsletterConsent: boolean,
+  suspicious = false
 ): Promise<boolean> {
   const adminEmail = process.env.ADMIN_EMAIL || 'contact@coeurdelom.fr';
+  const clean = (text: string) => escapeHtml(suspicious ? defangLinks(text) : text);
+  const safeName = clean(name);
+  const safeEmail = clean(email);
+
+  const warning = `
+    <div style="background: #fdf2f2; border-left: 4px solid #e74c3c; padding: 15px; margin: 0 0 20px 0; color: #333;">
+      <strong>Message suspect : il contient un lien.</strong><br>
+      N'ouvrez pas ce lien. Il a été désactivé, et aucune confirmation n'a été envoyée à l'expéditeur.
+    </div>`;
 
   const content = `
     <h1 style="color: #7C3AED; margin: 0 0 20px 0; font-size: 24px;">Nouveau message de contact</h1>
+    ${suspicious ? warning : ''}
 
     <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
       <tr>
         <td style="padding: 12px; background: #f5f0ff; border-radius: 8px 0 0 0; font-weight: 600; color: #5B21B6; width: 120px;">Nom</td>
-        <td style="padding: 12px; background: #faf8ff; border-radius: 0 8px 0 0;">${name}</td>
+        <td style="padding: 12px; background: #faf8ff; border-radius: 0 8px 0 0;">${safeName}</td>
       </tr>
       <tr>
         <td style="padding: 12px; background: #f5f0ff; font-weight: 600; color: #5B21B6;">Email</td>
         <td style="padding: 12px; background: #faf8ff;">
-          <a href="mailto:${email}" style="color: #7C3AED;">${email}</a>
+          ${suspicious ? safeEmail : `<a href="mailto:${safeEmail}" style="color: #7C3AED;">${safeEmail}</a>`}
         </td>
       </tr>
       <tr>
@@ -276,22 +288,22 @@ export async function sendAdminNotification(
     <div style="margin-top: 25px;">
       <h3 style="color: #5B21B6; margin: 0 0 10px 0; font-size: 16px;">Message :</h3>
       <div style="background: linear-gradient(135deg, #f5f0ff 0%, #ede9fe 100%); padding: 20px; border-radius: 12px; border-left: 4px solid #7C3AED;">
-        <p style="color: #333; font-size: 15px; line-height: 1.7; margin: 0; white-space: pre-wrap;">${message.replace(/\n/g, '<br>')}</p>
+        <p style="color: #333; font-size: 15px; line-height: 1.7; margin: 0; white-space: pre-wrap;">${clean(message).replace(/\n/g, '<br>')}</p>
       </div>
     </div>
 
-    <div style="margin-top: 25px; text-align: center;">
-      <a href="mailto:${email}?subject=Re: Votre message sur Coeur de l'OM" style="display: inline-block; background: linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%); color: white; padding: 14px 30px; border-radius: 25px; text-decoration: none; font-weight: 600;">
-        Répondre à ${name}
+    ${suspicious ? '' : `<div style="margin-top: 25px; text-align: center;">
+      <a href="mailto:${safeEmail}?subject=Re: Votre message sur Coeur de l'OM" style="display: inline-block; background: linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%); color: white; padding: 14px 30px; border-radius: 25px; text-decoration: none; font-weight: 600;">
+        Répondre à ${safeName}
       </a>
-    </div>
+    </div>`}
   `;
 
   const html = generateEmailTemplate(content, 'fr');
 
   return sendEmail({
     to: adminEmail,
-    subject: `Nouveau message de ${name}`,
+    subject: suspicious ? `[SUSPECT] Message de ${defangLinks(name)}` : `Nouveau message de ${name}`,
     html,
   });
 }
